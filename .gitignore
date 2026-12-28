@@ -1,0 +1,6 @@
+.env
+.env.*
+data.json
+*.sqlite*
+node_modules/
+.obsidian/

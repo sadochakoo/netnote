@@ -1,0 +1,9 @@
+{
+  "id":"pocket-bridge",
+  "name":"Pocket Bridge",
+  "version":"0.1.0",
+  "minAppVersion":"1.6.0",
+  "description":"通过自托管服务器加密同步笔记和附件。",
+  "author":"sadochakoo",
+  "isDesktopOnly":false
+}

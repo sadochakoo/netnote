@@ -1,0 +1,16 @@
+services:
+  bridge:
+    image: node:24-alpine
+    restart: unless-stopped
+    command: node /server.mjs
+    environment:
+      TOKEN: ${TOKEN:?set TOKEN}
+      HOST: 0.0.0.0
+      DB: /data/vault.sqlite
+    volumes:
+      - ./server.mjs:/server.mjs:ro
+      - vault:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+volumes:
+  vault: {}
