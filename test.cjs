@@ -56,7 +56,8 @@ async function test(){
  const code=await a.invite()
  await b.join(code)
  await assert.rejects(c.join(code),/404/)
- const path='日记/我的笔记.md', note='![NotePix](https://example.org/1.png)'
+ const path='日记/我的笔记.md', note='![NotePix](obsidian://notepix/v2/example/repo/main/assets/test.png)'
+ for(const invalid of ['bad\u0001name.md','../outside.md','folder/NUL.md','bad:name.md'])a.put(invalid,'skip')
  a.put(path,note);a.put('图.png',[0,255,3]);a.put('.obsidian/secret','test')
  assert.equal(await a.sync(),2)
  assert.equal(await b.sync(),2)

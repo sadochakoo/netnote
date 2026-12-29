@@ -6,7 +6,7 @@ const secret=()=>randomBytes(32).toString('hex')
 Object.assign(process.env,{TOKEN:secret(),DB:':memory:',HOST:'127.0.0.1',PORT:'0',IN_PROCESS:'1'})
 const {server}=await import('./server.mjs')
 server.listen(0,'127.0.0.1')
-await once(server,'list')
+await once(server,'listening')
 try{
  const origin='http://127.0.0.1:'+server.address().port
  const key=secret()

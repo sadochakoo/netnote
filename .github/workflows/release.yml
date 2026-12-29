@@ -1,0 +1,67 @@
+name: Check and release Pocket Bridge
+on:
+  push:
+    branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check the manifest and release files
+        run: |
+          node --check main.js
+          node --check server.mjs
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const manifest = require('./manifest.json')
+          const versions = require('./versions.json')
+          assert.equal(manifest.id, 'pocket-bridge')
+          assert.match(manifest.version, /^\d+\.\d+\.\d+$/)
+          assert.equal(versions[manifest.version], manifest.minAppVersion)
+          assert.equal(manifest.isDesktopOnly, false)
+          assert.ok(manifest.description.length <= 250 && manifest.description.endsWith('.'))
+          if (process.env.GITHUB_REF_TYPE === 'tag') {
+            assert.equal(process.env.GITHUB_REF_NAME, manifest.version)
+          }
+          for (const file of ['README.md', 'README.zh-CN.md', 'LICENSE', 'LICENSE-AGPL']) {
+            assert.ok(fs.statSync(file).size > 0)
+          }
+          NODE
+      - name: Test sync, conflicts and the HTTP server
+        run: |
+          node test.cjs
+          node smoke.mjs
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Publish the tagged source and client assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Pocket Bridge $GITHUB_REF_NAME" --generate-notes \
+            --notes "Install main.js and manifest.json together. See the English and Chinese guides in the tagged source for server setup, pairing and backups. Client GPL-3.0-only. Server AGPL-3.0-only." \
+            main.js manifest.json LICENSE LICENSE-AGPL

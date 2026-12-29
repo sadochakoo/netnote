@@ -1,11 +1,11 @@
-const {Plugin,PluginSettingTab,Setting,Notice,requestUrl,TFile}=require('obsidian')
+const {Plugin:ObsidianPlugin,PluginSettingTab,Setting,Notice,requestUrl,TFile}=require('obsidian')
 const enc=s=>new TextEncoder().encode(s)
 const dec=b=>new TextDecoder().decode(b)
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('')
 const random=n=>hex(crypto.getRandomValues(new Uint8Array(n)))
 const digest=async b=>hex(await crypto.subtle.digest('SHA-256',b))
 const check=(ok,msg)=>{if(!ok) throw Error(msg)}
-async function crypt(secret,label,bytes,open=false){
+const crypt=async(secret,label,bytes,open=false)=>{
  const raw=await crypto.subtle.digest('SHA-256',enc('bridge-v1:'+secret))
  const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt'])
  const iv=open?bytes.slice(0,12):crypto.getRandomValues(new Uint8Array(12))
@@ -16,37 +16,40 @@ async function crypt(secret,label,bytes,open=false){
  result.set(iv);result.set(new Uint8Array(body),12)
  return result
 }
-function safe(path){
- return typeof path==='string'&&path.split('/').every(s=>s&&s.trim()===s&&!s.startsWith('.')&&!/[\\:*?"<>|\x00-\x1f]|[.]$/.test(s)&&! /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s))
+const safe=path=>{
+ return typeof path==='string'&&path.split('/').every(part=>
+   part&&part.trim()===part&&!part.startsWith('.')&&!/[\\:*?"<>|]|[.]$/.test(part)&&
+   !Array.from(part).some(character=>character.charCodeAt(0)<32)&&
+   !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(part))
 }
-function packet(path,data){
+const packet=(path,data)=>{
  const header=enc(JSON.stringify([path,data===null])+'\n')
  const out=new Uint8Array(header.length+(data?.length||0))
  out.set(header)
  if(data)out.set(data,header.length)
  return out
 }
-module.exports=class Bridge extends Plugin{
+module.exports=class Bridge extends ObsidianPlugin{
  async onload(){
    this.cfg=await this.loadData()||{url:'',base:{},auto:false}
    this.addSettingTab(new Options(this.app,this))
    this.addRibbonIcon('refresh-cw','同步笔记',()=>this.run(true))
    this.addCommand({id:'sync',name:'立即同步',callback:()=>this.run(true)})
    const schedule=()=>{
-     clearTimeout(this.timer)
-     this.timer=setTimeout(()=>this.tick(),1800)
+     window.clearTimeout(this.timer)
+     this.timer=window.setTimeout(()=>this.tick(),1800)
    }
    this.app.workspace.onLayoutReady(()=>{
      if(this.closed)return
      for(const name of ['create','modify','rename','delete'])
        this.registerEvent(this.app.vault.on(name,schedule))
-     this.registerDomEvent(document,'visibilitychange',()=>this.tick())
+     this.registerDomEvent(activeDocument,'visibilitychange',()=>this.tick())
      this.registerInterval(window.setInterval(()=>this.tick(),15000))
      this.tick()
    })
  }
- onunload(){this.closed=true;clearTimeout(this.timer)}
- tick(){if(this.cfg.auto&&!document.hidden&&!this.closed)this.run(false)}
+ onunload(){this.closed=true;window.clearTimeout(this.timer)}
+ tick(){if(this.cfg.auto&&!activeDocument.hidden&&!this.closed)this.run(false)}
  async run(show){
    if(this.busy)return
    this.busy=true

@@ -1,12 +1,16 @@
-# netnote
+# Pocket Bridge
 
-Pocket Bridge · 0.1.0 测试版
+Sync notes and attachments between devices through an HTTPS server you control. Pocket Bridge encrypts paths and contents on the device, pairs a second device with a single-use code and keeps a separate copy when edits conflict.
 
-单人、单库、自托管 Obsidian 同步插件。参考 [Shouji Diannao](https://www.obsidianstats.com/plugins/shoujidiannao-absyw) 的配对体验，协议独立。使用自己的 HTTPS 域名，无注册、订阅、多节点调度或遥测。尚未完成 PC / iPad 实机验证，先使用两个独立测试库。
+[中文说明和部署教程](README.zh-CN.md) · [Download 0.1.0](https://github.com/sadochakoo/netnote/releases/tag/0.1.0) · [Report a problem](https://github.com/sadochakoo/netnote/issues)
 
-## 在 Linux 主机部署
+Version 0.1.0 is for one person and one small vault per server instance. The interface is in Chinese. The initial client was tried on Windows and iPad. The pairing experience was inspired by [Shouji Diannao](https://www.obsidianstats.com/plugins/shoujidiannao-absyw). Pocket Bridge uses its own protocol.
 
-需要 Docker Compose v2、openssl、独立子域名和反向代理。将域名解析到服务器。下载仓库源码并解压。在项目根目录首次运行以下命令。已有 .env 时不要重建令牌。
+**Back up your vault first.** Sync includes deletions. Try two disposable vaults before using your notes, and turn off other sync tools for this vault.
+
+## Host a server
+
+You need a Linux host with Docker Compose v2, OpenSSL, a dedicated hostname pointing to the host and an HTTPS reverse proxy. Download the [source archive](https://github.com/sadochakoo/netnote/archive/refs/tags/0.1.0.zip), extract it and run these commands from the project root. Keep the same token on subsequent starts.
 
 ```sh
 umask 077
@@ -15,34 +19,58 @@ docker compose up -d
 docker compose logs bridge
 ```
 
-用主机上的 Caddy 代理到仅本机监听的服务。在已有 Caddyfile 添加以下站点，替换域名并重新加载。只开放必要的 HTTPS 和证书验证端口。不要向公网映射 8787。避免在代理日志中记录配对请求路径、请求头或内容。
+The service uses Node.js 24 and stores SQLite data in the Compose volume `vault`. Keep port 8787 on loopback. Add a site to your host's Caddyfile, substituting your own hostname, then validate and reload Caddy.
 
-```
+```caddy
 sync.example.org {
     reverse_proxy 127.0.0.1:8787
 }
 ```
 
-未带令牌访问 https://sync.example.org/list 应返回 401。每个笔记库独立部署一套数据库、域名和令牌。不要让多个实例写同一个数据库。
+Allow HTTPS and any ports needed for certificate validation. Avoid logging request URLs, headers and bodies. Check that an unauthenticated request returns 401.
 
-## 安装与配对
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' https://sync.example.org/list
+```
 
-1. 备份原库。测试库关闭其他同步工具。PC 端将 main.js 和 manifest.json 放入库内 .obsidian/plugins/pocket-bridge/，重启 Obsidian，在第三方插件中启用 Pocket Bridge。
-2. iPad 可将 PC 上只装好插件、尚未配置的空测试库整个打包传输，确保包含隐藏的 .obsidian 文件夹。在“文件”中解压到“我的 iPad”下 Obsidian 的库目录，检查目录层级，再从 Obsidian 打开并启用插件。也可以在发布带附件的 GitHub Release 后使用 BRAT 安装。不要传输已配置设备的 data.json 作为新设备配置。
-3. PC 填写 HTTPS 根地址，将 .env 中 TOKEN 等号后的值填入首台设备，初始化。若中途断网，请恢复网络后点击重试，保留原密钥。先手动同步，再生成配对码。iPad 填相同地址并粘贴 32 位配对码，5 分钟内仅可使用一次。403 通常表示已有其他密钥，使用原设备配对。请勿分享配对码。
-4. iPad 手动同步，核对文件后两端开启前台自动同步。编辑事件延迟约 1.8 秒，前台每 15 秒轮询。iPad 休眠前请手动同步，切换到前台会重新检查。没有后台常驻或实时推送。
+Use a separate hostname, token and database for each vault. Only one process should write to each database. With multiple instances, assign distinct Compose project names and loopback ports.
 
-## 边界和恢复
+## Install and pair
 
-- 同步 Vault.getFiles() 可见的普通文件，单文件上限 16 MiB。隐藏路径、配置、空目录及不兼容 Windows 的名称会跳过。避免仅大小写不同的文件名。NotePix 链接原样保留，图片访问仍依赖原图床。自行在各端设置 NotePix。
-- 比较本地内容摘要和上次服务器版本。并发写入返回 409，下一轮重试。双端改动时云端版本进入原路径，本地不同内容另存冲突副本，下轮上传。删除与修改冲突保留修改内容。重命名按新增和删除处理。首次遇到已删除的同名笔记也会保存本地副本。大量本地缺失（至少 5 项且占历史路径一半以上）暂停同步，先核对并还原缺失文件，再分批操作。
-- 客户端使用 Web Crypto AES-GCM 加密路径及内容，随机配对码加密传递库密钥和令牌。服务端可见稳定路径标识、大小、版本及请求时间。设备 data.json 含明文密钥、令牌和路径，离线安全备份，禁止提交。丢失所有设备密钥无法解密。共享令牌不支持单设备吊销。密钥泄露应迁移新实例。
-- SQLite 保存全部密文历史，暂无自动清理或单版本恢复界面。监控磁盘，定期停服备份 vault 卷和 .env，另行备份笔记原文。恢复时先在隔离环境使用匹配的设备密钥验证。不要直接用旧快照覆盖在线库。
-- 每轮扫描全库并读取文件计算摘要，适合小型笔记库。首次同步期间避免编辑，写入前检查无法覆盖所有并发编辑窗口。服务端与插件未经过独立安全审计。
+1. Install and enable Pocket Bridge in **Community plugins** when listed. For manual installation, download `main.js` and `manifest.json` from the same GitHub release into `.obsidian/plugins/pocket-bridge/` in your vault. Restart Obsidian and enable the plugin.
+2. On the first device enter the server origin, such as `https://sync.example.org`, without a path. Under **首台设备** paste the value after `TOKEN=` from the server's private `.env` and select **初始化**. If the connection breaks, select **重试** on this device to reuse the original key.
+3. Select **立即同步** to sync the first vault. Avoid editing while it runs. On the second device install the plugin in an empty vault. For a manual iPad installation, transfer an empty, unconfigured vault including the hidden plugin folder. Never copy a configured device's `data.json` into a new vault.
+4. On the first device select **邀请设备 → 生成**. Enter the same server origin on the second device and paste the 32-character code under **其他设备 → 加入**. The code expires after five minutes and works once. Keep it private.
+5. Run **立即同步** on the second device and compare both vaults. Optionally enable **前台自动同步** on each device. It checks after about 1.8 seconds of edit inactivity and every 15 seconds in the foreground. Sync before putting a mobile device to sleep.
 
-## 验证与发布
+## What syncs
 
-Node.js 24 或更新版本运行 `node test.cjs`。测试在内存 SQLite 上调用真实请求处理器，模拟 Obsidian Vault 和网络层。真机验收依次检查首次配对、中文路径、NotePix、附件、双向编辑、离线冲突、移动、回收站、断网恢复、iPad 前后台切换和服务重启。发布时以 manifest 版本号作为标签，附上 main.js 和 manifest.json。
+- Files returned by the vault API up to 16 MiB each. Hidden paths, settings, empty directories and some Windows-incompatible filenames are skipped. Avoid names differing only by case.
+- NotePix links are preserved as text. Private images require NotePix and the appropriate repository access on each device. Pocket Bridge does not upload to GitHub or copy NotePix credentials.
+- A remote edit takes the original path when both devices make changes. Different local content is saved as a conflict copy for the next sync. A deletion conflicting with an edit preserves the edited content, possibly in a copy. A rename is an addition and a deletion.
+- If at least five files and at least half the tracked paths disappear locally, sync pauses. Check for misplaced files and restore from backup before retrying in smaller batches. HTTP 409 means a competing write won. Sync again. HTTP 403 may indicate a different vault key. Pair from an existing device.
 
+## Privacy and recovery
 
-在支持本机回环连接的环境中还可运行 `node smoke.mjs` 测试真实 HTTP 请求、并发提交和二进制回读。脚本只使用临时端口和内存数据库。
+The plugin contacts only the server you configure, for initialization, pairing and sync. There is no developer account, subscription, advertising or telemetry. Hosting may cost money. The client does not access files outside the vault.
+
+The client uses Web Crypto AES-GCM to protect paths and contents. A random invitation code encrypts the vault key and server token for the joining device. The server sees stable path identifiers, request timing, sizes and version history. Your reverse proxy may also see IP addresses. The server stores encrypted history indefinitely, including older versions of deleted files.
+
+**Protect the local settings file.** It contains the key, token and paths in plaintext. Store an encrypted offline copy and keep a separate backup of your notes. Without the vault key the server cannot recover your files. Devices share credentials. To revoke a compromised device, migrate to a new instance with new credentials.
+
+Monitor disk usage. Pause clients and stop the service before backing up the whole volume and `.env`. Test restores with the matching client key in isolation. There is no version restore UI or automatic history pruning. Every sync reads and hashes eligible files. Avoid concurrent edits during the first sync. Neither component has been independently audited.
+
+## Development and releases
+
+`main.js` is the complete client source. No bundler or dependency installation is needed. With Node.js 24 or newer run `node test.cjs` and `node smoke.mjs`. The tests use synthetic files and in-memory databases. The HTTP test also opens a temporary loopback port.
+
+For a release, update `manifest.json` and `versions.json` on the default branch. Push a numeric version tag matching the manifest exactly, for example `0.1.0`. The release workflow checks the version, runs both tests and publishes the client files from that tag. The self-hosted server is upgraded separately.
+
+## License
+
+Copyright © 2026 sadochakoo. Distributed without warranty under the following licenses.
+
+- The client (`main.js`, `manifest.json`, `versions.json`), integration tests, documentation and release tooling use [GPL-3.0-only](LICENSE).
+- The server (`server.mjs`), its deployment configuration (`compose.yaml`) and HTTP test (`smoke.mjs`) use [AGPL-3.0-only](LICENSE-AGPL).
+
+[Corresponding source for 0.1.0](https://github.com/sadochakoo/netnote/tree/0.1.0). Do not include a vault, credentials, pairing codes or private server configuration in a bug report.
