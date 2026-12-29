@@ -20,5 +20,16 @@ try{
  assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
  const [{rev}]=await (await get('/list')).json()
  assert.deepEqual(Buffer.from(await (await get('/file/'+id+'/'+rev)).arrayBuffer()),data)
+ const modern={...headers,'x-bridge-version':'2'}
+ const list=()=>fetch(origin+'/list',{headers:modern}).then(response=>response.json())
+ assert.deepEqual(await list(),{protocol:2,optimized:false,files:[{id,rev}]})
+ assert.equal((await fetch(origin+'/list',{method:'POST',headers:modern})).status,400)
+ assert.equal((await get('/list')).status,200)
+ const optIn=await fetch(origin+'/list',{method:'POST',headers:{...modern,'x-bridge-upgrade':'confirm-v2'}})
+ assert.equal((await optIn.json()).optimized,true)
+ assert.equal((await get('/list')).status,426)
+ assert.equal((await post('/file/'+id+'/'+rev,data)).status,426)
+ assert.deepEqual((await list()).files,[{id,rev}])
+ assert.deepEqual(Buffer.from(await (await fetch(origin+'/file/'+id+'/'+rev,{headers:modern})).arrayBuffer()),data)
  console.log('PASS HTTP auth, concurrent writes and binary readback')
 }finally{server.close()}

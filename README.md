@@ -2,15 +2,30 @@
 
 Sync notes and attachments between devices through an HTTPS server you control. Pocket Bridge encrypts paths and contents on the device, pairs a second device with a single-use code and keeps a separate copy when edits conflict.
 
-[中文说明和部署教程](README.zh-CN.md) · [Download 0.1.0](https://github.com/sadochakoo/netnote/releases/tag/0.1.0) · [Report a problem](https://github.com/sadochakoo/netnote/issues)
+[中文说明和部署教程](README.zh-CN.md) · [Download 0.2.0](https://github.com/sadochakoo/netnote/releases/tag/0.2.0) · [Report a problem](https://github.com/sadochakoo/netnote/issues)
 
-Version 0.1.0 is for one person and one small vault per server instance. The interface is in Chinese. The initial client was tried on Windows and iPad. The pairing experience was inspired by [Shouji Diannao](https://www.obsidianstats.com/plugins/shoujidiannao-absyw). Pocket Bridge uses its own protocol.
+Version 0.2.0 is for one person and one small vault per server instance. The interface is in Chinese. The initial client was tried on Windows and iPad. The pairing experience was inspired by [Shouji Diannao](https://www.obsidianstats.com/plugins/shoujidiannao-absyw). Pocket Bridge uses its own protocol.
 
-**Back up your vault first.** Sync includes deletions. Try two disposable vaults before using your notes, and turn off other sync tools for this vault.
+**Back up your vault first.** Sync includes deletions, with safeguards for images. Try two disposable vaults before using your notes, and turn off other sync tools for this vault.
+
+## Upgrade from 0.1.0
+
+1. Back up each vault and its plugin settings. Pause sync on **all devices**. Stop the service and back up the database volume, token and server code. Replace only `server.mjs` in the existing Compose project, then run `docker compose up -d --force-recreate bridge`. Keep the same project name, volume and token. The proxy must forward `X-Bridge-Version` and `X-Bridge-Upgrade` and allow `POST /list`.
+2. Update the plugin on each device, including iPad. If no community update appears, disable Pocket Bridge and replace only [main.js](https://github.com/sadochakoo/netnote/releases/download/0.2.0/main.js) and [manifest.json](https://github.com/sadochakoo/netnote/releases/download/0.2.0/manifest.json) in `.obsidian/plugins/pocket-bridge/`. Reload the plugin. **Keep each device's own `data.json`**. Do not initialize or pair again.
+3. Run **立即同步** on each device. Compatibility mode allows 0.1.0 clients to keep syncing. Incremental scanning and the NotePix checker work without a format change.
+4. **Optional, vault-wide change.** Only after every device runs 0.2.0, supports gzip and has synced successfully, select **启用压缩和附件去重** and then **确认开启** on one device. Other devices detect the change at the next sync. After that, 0.1.0 clients receive HTTP 426. Do not downgrade the server or clients. Existing keys and history stay intact.
+
+## Scanning, storage and images
+
+- Each sync lists server revisions and local paths. In the same session, verified files with unchanged size, timestamp and remote revision and no change events can skip a content read. The first sync and roughly every ten minutes perform a full check. Use **完整扫描并同步** if an external editor preserved timestamps and bypassed change events.
+- With optimization enabled, text of at least 512 bytes uses gzip before encryption only if the result including its header saves at least 10%. Decompression is bounded by the 16 MiB file limit.
+- Identical non-text attachments of at least 256 bytes can use smaller encrypted references to immutable revisions. The client verifies the size and digest when rebuilding the file. Each path remains independent. **Do not prune history**. Enabling optimization neither rewrites existing files nor reclaims disk space.
+- A remote deletion does not remove an existing local image. If at least five local images go missing together, the client holds back their deletions. Check your backups and other sync tools before proceeding.
+- **检查 NotePix 图片引用** checks Markdown and Obsidian embeds for private v2 and legacy links, GitHub/CDN links and unresolved local images. It may count code samples. It does not contact the image host, change links or remove files.
 
 ## Host a server
 
-You need a Linux host with Docker Compose v2, OpenSSL, a dedicated hostname pointing to the host and an HTTPS reverse proxy. Download the [source archive](https://github.com/sadochakoo/netnote/archive/refs/tags/0.1.0.zip), extract it and run these commands from the project root. Keep the same token on subsequent starts.
+You need a Linux host with Docker Compose v2, OpenSSL, a dedicated hostname pointing to the host and an HTTPS reverse proxy. Download the [source archive](https://github.com/sadochakoo/netnote/archive/refs/tags/0.2.0.zip), extract it and run these commands from the project root. Keep the same token on subsequent starts.
 
 ```sh
 umask 077
@@ -58,13 +73,13 @@ The client uses Web Crypto AES-GCM to protect paths and contents. A random invit
 
 **Protect the local settings file.** It contains the key, token and paths in plaintext. Store an encrypted offline copy and keep a separate backup of your notes. Without the vault key the server cannot recover your files. Devices share credentials. To revoke a compromised device, migrate to a new instance with new credentials.
 
-Monitor disk usage. Pause clients and stop the service before backing up the whole volume and `.env`. Test restores with the matching client key in isolation. There is no version restore UI or automatic history pruning. Every sync reads and hashes eligible files. Avoid concurrent edits during the first sync. Neither component has been independently audited.
+Monitor disk usage. Pause clients and stop the service before backing up the whole volume and `.env`. Test restores with the matching client key in isolation. There is no version restore UI or automatic history pruning. Avoid concurrent edits during the first sync. Neither component has been independently audited.
 
 ## Development and releases
 
 `main.js` is the complete client source. No bundler or dependency installation is needed. With Node.js 24 or newer run `node test.cjs` and `node smoke.mjs`. The tests use synthetic files and in-memory databases. The HTTP test also opens a temporary loopback port.
 
-For a release, update `manifest.json` and `versions.json` on the default branch. Push a numeric version tag matching the manifest exactly, for example `0.1.0`. The release workflow checks the version, runs both tests and publishes the client files from that tag. The self-hosted server is upgraded separately.
+For a release, update `manifest.json` and `versions.json` on the default branch. Push a numeric version tag matching the manifest exactly, for example `0.2.0`. The release workflow checks the version, runs both tests and publishes the client files from that tag. The self-hosted server is upgraded separately.
 
 ## License
 
@@ -73,4 +88,4 @@ Copyright © 2026 sadochakoo. Distributed without warranty under the following l
 - The client (`main.js`, `manifest.json`, `versions.json`), integration tests, documentation and release tooling use [GPL-3.0-only](LICENSE).
 - The server (`server.mjs`), its deployment configuration (`compose.yaml`) and HTTP test (`smoke.mjs`) use [AGPL-3.0-only](LICENSE-AGPL).
 
-[Corresponding source for 0.1.0](https://github.com/sadochakoo/netnote/tree/0.1.0). Do not include a vault, credentials, pairing codes or private server configuration in a bug report.
+[Corresponding source for 0.2.0](https://github.com/sadochakoo/netnote/tree/0.2.0). Do not include a vault, credentials, pairing codes or private server configuration in a bug report.

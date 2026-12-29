@@ -7,11 +7,13 @@ if(!/^[a-f0-9]{64}$/.test(token)) throw Error('Set TOKEN to 32 random bytes in h
 const db=new DatabaseSync(process.env.DB || 'vault.sqlite')
 db.exec(`PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS identity(id INTEGER PRIMARY KEY, fingerprint TEXT);
+ CREATE TABLE IF NOT EXISTS features(name TEXT PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS history(rev INTEGER PRIMARY KEY,id TEXT,body BLOB);
  CREATE INDEX IF NOT EXISTS versions ON history(id,rev);`)
 const head=db.prepare('SELECT id,max(rev) rev FROM history GROUP BY id')
 const current=db.prepare('SELECT coalesce(max(rev),0) rev FROM history WHERE id=?')
 const pairs=new Map()
+const optimized=()=>!!db.prepare("SELECT 1 FROM features WHERE name='v2'").get()
 const valid=s=>/^[a-f0-9]{64}$/.test(s)
 export const server=createServer(async(req,res)=>{
  const send=(status,value={})=>{
@@ -37,7 +39,16 @@ export const server=createServer(async(req,res)=>{
    const identity=db.prepare('SELECT fingerprint FROM identity WHERE id=1').get()
    if(identity&&identity.fingerprint!==req.headers['x-bridge-key'])return send(403)
    if(!identity&&op!=='list')return send(403)
-   if(!post&&op==='list') return send(200,head.all())
+   const modern=req.headers['x-bridge-version']==='2'
+   if(!modern&&optimized())return send(426)
+   if(op==='list'&&!id){
+     if(post){
+       if(!modern||!identity||req.headers['x-bridge-upgrade']!=='confirm-v2')return send(400)
+       db.prepare("INSERT OR IGNORE INTO features VALUES('v2')").run()
+     }
+     const files=head.all()
+     return send(200,modern?{protocol:2,optimized:optimized(),files}:files)
+   }
    if(!valid(id)) return send(400)
    if(!post&&op==='file'){
      const row=db.prepare('SELECT body FROM history WHERE id=? AND rev=?').get(id,Number(n))
@@ -52,6 +63,7 @@ export const server=createServer(async(req,res)=>{
      chunks.push(chunk)
    }
    if(size<28) return send(400)
+   if(!modern&&optimized())return send(426)
    const data=Buffer.concat(chunks)
    if(op==='pair'){
      for(const [key,p] of pairs) if(p.until<Date.now()) pairs.delete(key)
